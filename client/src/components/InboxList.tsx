@@ -84,7 +84,7 @@ function useLastCheckedLabel(lastChecked?: number) {
 /** Animated empty state — ghostly envelope floats */
 function EmptyInbox() {
   return (
-    <div className="flex flex-col items-center justify-center py-14 px-6 text-center">
+    <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
       {/* Floating ghost envelope */}
       <div className="relative mb-6">
         {/* Floating ghost icon */}
@@ -95,10 +95,10 @@ function EmptyInbox() {
           }}
           className="relative"
         >
-          <div className="w-16 h-16 rounded-2xl bg-secondary flex items-center justify-center relative">
+          <div className="w-20 h-20 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center relative">
             <Mail
-              className="w-7 h-7 text-muted-foreground"
-              strokeWidth={1.5}
+              className="w-9 h-9 text-primary"
+              strokeWidth={1.75}
               style={{ animation: "live-pulse 3s ease-in-out infinite" }}
             />
           </div>
@@ -117,20 +117,20 @@ function EmptyInbox() {
         />
       </div>
 
-      <p className="font-display text-base font-semibold text-foreground mb-1.5">
+      <p className="font-display text-xl font-semibold text-foreground mb-2">
         Waiting for mail…
       </p>
-      <p className="text-xs text-muted-foreground font-body max-w-[260px] leading-relaxed">
+      <p className="text-sm text-muted-foreground font-body max-w-[300px] leading-relaxed">
         Emails appear here in seconds. Your inbox is live and listening.
       </p>
 
       {/* Status chips */}
       <div className="flex items-center gap-2 mt-5 flex-wrap justify-center">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-body font-medium bg-secondary text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-medium bg-primary/5 border border-primary/20 text-foreground/80">
           <span className="w-1.5 h-1.5 rounded-full bg-primary live-dot" />
           Secure Connection
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-body font-medium bg-secondary text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-medium bg-primary/5 border border-primary/20 text-foreground/80">
           <span className="w-1.5 h-1.5 rounded-full bg-primary live-dot" />
           Encrypted in transit
         </span>
@@ -186,19 +186,19 @@ export function InboxList({
   return (
     <div>
       {/* Live auto-refresh indicator */}
-      <div className="flex items-center justify-between px-5 pt-3 pb-2 border-b border-border/40">
+      <div className="flex items-center justify-between px-5 py-3 border-b border-primary/15 bg-primary/5">
         <div className="flex items-center gap-1.5">
           <span
             className="w-1.5 h-1.5 rounded-full bg-primary live-dot"
             aria-hidden="true"
           />
-          <span className="text-[11px] text-muted-foreground font-body">
+          <span className="text-xs font-medium text-foreground/70 font-body">
             {isFetching ? "Checking for new mail…" : checkedLabel ? `Checked ${checkedLabel}` : "Auto-refreshing"}
           </span>
         </div>
         <div className="flex items-center gap-2">
           {messages.length > 0 && (
-            <span className="text-[11px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-body font-semibold tabular-nums">
+            <span className="text-xs bg-primary text-primary-foreground px-2.5 py-0.5 rounded-full font-body font-semibold tabular-nums">
               {messages.length}
             </span>
           )}
@@ -207,10 +207,10 @@ export function InboxList({
             disabled={isFetching}
             aria-label="Refresh inbox"
             data-testid="button-refresh-inbox"
-            className="w-6 h-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-background text-primary hover:bg-primary/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
+              className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`}
               strokeWidth={1.8}
             />
           </button>
@@ -237,10 +237,10 @@ export function InboxList({
                 key={msg.id}
                 onClick={() => onSelect(msg.id)}
                 className={`
-                  w-full text-left px-5 py-4 transition-colors
+                  w-full text-left px-5 py-4 transition-colors border-l-4
                   border-b border-border/30 last:border-b-0
                   hover-elevate
-                  ${isSelected ? "bg-secondary" : "hover:bg-secondary/50"}
+                  ${isSelected ? "bg-primary/10 border-l-primary" : msg.isRead ? "border-l-transparent hover:bg-secondary/50" : "bg-primary/5 border-l-primary/60 hover:bg-primary/10"}
                   ${isNew ? "email-card-enter" : ""}
                 `}
                 data-testid={`button-message-${msg.id}`}
