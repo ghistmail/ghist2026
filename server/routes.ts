@@ -1,3 +1,4 @@
+import { saveRecovery, getRecovery, deleteRecovery, hasRecoveryInMemory, sweepExpiredRecovery } from "./recovery";
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
@@ -170,9 +171,8 @@ function checkRateLimit(ip: string): boolean {
 // This map lets a user reopen the exact same inbox from any tab or
 // browser via a private, unguessable token instead of the address
 // itself (the address space is small and guessable; this token is
-// not). In-memory only — does not survive a server restart/redeploy.
+// not). Persisted to Upstash Redis when configured (see recovery.ts), so links survive redeploys.
 // ============================================================
-const recoveryMap = new Map<string, { address: string; expiresAt: string }>();
 
 // 8-character mixed-case alphanumeric slug, generated from a cryptographically
 // secure random source (crypto.randomBytes — never Math.random). No
@@ -198,7 +198,7 @@ function generateRecoverySlug(): string {
   let slug: string;
   do {
     slug = Array.from({ length: RECOVERY_SLUG_LENGTH }, randomRecoverySlugChar).join("");
-  } while (recoveryMap.has(slug));
+  } while (hasRecoveryInMemory(slug));
   return slug;
 }
 
@@ -224,9 +224,7 @@ setInterval(async () => {
     if (now > entry.resetAt) rateLimitMap.delete(ip);
   }
   // Clean expired recovery links
-  for (const [token, entry] of recoveryMap) {
-    if (now > new Date(entry.expiresAt).getTime()) recoveryMap.delete(token);
-  }
+  sweepExpiredRecovery(now);
 }, 120000);
 
 // ============================================================
@@ -291,7 +289,7 @@ export async function registerRoutes(
   // address created by the Worker-backed flow in Home.tsx). Returns a
   // private, unguessable token that resolves back to this exact address
   // from any tab or browser, independent of sessionStorage.
-  app.post("/api/recover", (req: Request, res: Response) => {
+  app.post("/api/recover", async (req: Request, res: Response) => {
     const { address, expiresAt } = req.body ?? {};
     if (typeof address !== "string" || !address || typeof expiresAt !== "string") {
       return res.status(400).json({ error: "address and expiresAt are required" });
@@ -300,15 +298,14 @@ export async function registerRoutes(
       return res.status(400).json({ error: "expiresAt must be in the future" });
     }
     const token = generateRecoverySlug();
-    recoveryMap.set(token, { address, expiresAt });
+    await saveRecovery(token, { address, expiresAt });
     res.json({ token });
   });
 
   // Resolve a recovery token back to its inbox address + expiry.
-  app.get("/api/recover/:token", (req: Request, res: Response) => {
-    const entry = recoveryMap.get(req.params.token);
-    if (!entry || new Date(entry.expiresAt).getTime() <= Date.now()) {
-      if (entry) recoveryMap.delete(req.params.token);
+  app.get("/api/recover/:token", async (req: Request, res: Response) => {
+    const entry = await getRecovery(req.params.token);
+    if (!entry) {
       return res.status(404).json({ error: "Recovery link not found or expired" });
     }
     res.json(entry);
@@ -316,8 +313,8 @@ export async function registerRoutes(
 
   // Invalidate a recovery token (called when the user explicitly deletes
   // their inbox, so the old link stops resolving right away).
-  app.delete("/api/recover/:token", (req: Request, res: Response) => {
-    recoveryMap.delete(req.params.token);
+  app.delete("/api/recover/:token", async (req: Request, res: Response) => {
+    await deleteRecovery(req.params.token);
     res.status(204).send();
   });
 
