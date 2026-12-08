@@ -555,31 +555,35 @@ export default function Home() {
 
         {/* ── Reopen this inbox (recovery link) ─────────────────── */}
         {recoveryUrl && (
-          <section className="bg-background px-5 sm:px-8 py-3">
+          <section className="bg-background px-5 sm:px-8 py-5">
             <div className="max-w-3xl mx-auto">
-              <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-muted/20">
-                <Link2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" strokeWidth={1.5} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-foreground font-body">Save inbox link</p>
-                  <p className="text-[11px] text-muted-foreground font-body">Check your mail again later.</p>
-                  <p
-                    className="text-[11px] text-muted-foreground font-mono break-all mt-0.5"
-                    style={{ fontFamily: "'Geist Mono', 'JetBrains Mono', monospace" }}
-                    data-testid="text-recovery-link"
-                  >
-                    {recoveryUrl}
-                  </p>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 sm:p-5 rounded-xl border border-primary/25 bg-primary/5 shadow-sm">
+                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Link2 className="w-5 h-5" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm sm:text-base font-semibold text-foreground font-body">Save inbox link</p>
+                    <p className="text-xs sm:text-sm text-muted-foreground font-body mt-0.5">Bookmark this link to check your mail again later.</p>
+                    <p
+                      className="text-xs text-foreground/80 font-mono break-all mt-2.5 px-3 py-2 rounded-md bg-background border border-border"
+                      style={{ fontFamily: "'Geist Mono', 'JetBrains Mono', monospace" }}
+                      data-testid="text-recovery-link"
+                    >
+                      {recoveryUrl}
+                    </p>
+                  </div>
                 </div>
                 <button
                   onClick={handleCopyRecoveryLink}
                   data-testid="button-copy-recovery"
                   aria-label="Copy recovery link"
-                  className="flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-3 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-colors shrink-0"
+                  className="flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] transition shrink-0 w-full sm:w-auto"
                 >
                   {copiedRecoveryLink ? (
-                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <Check className="w-4 h-4 shrink-0" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <Copy className="w-4 h-4 shrink-0" />
                   )}
                   <span>{copiedRecoveryLink ? "Copied" : "Copy link"}</span>
                 </button>
