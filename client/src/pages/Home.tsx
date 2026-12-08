@@ -564,7 +564,7 @@ export default function Home() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm sm:text-base font-semibold text-foreground font-body">Save inbox link</p>
-                    <p className="text-xs sm:text-sm text-muted-foreground font-body mt-0.5">Bookmark this link to check your mail again later.</p>
+                    <p className="text-xs sm:text-sm text-muted-foreground font-body mt-0.5">Bookmark this link to check your mail again later. Expires in 24hrs.</p>
                     <p
                       className="text-xs text-foreground/80 font-mono break-all mt-2.5 px-3 py-2 rounded-md bg-background border border-border"
                       style={{ fontFamily: "'Geist Mono', 'JetBrains Mono', monospace" }}
@@ -578,12 +578,12 @@ export default function Home() {
                   onClick={handleCopyRecoveryLink}
                   data-testid="button-copy-recovery"
                   aria-label="Copy recovery link"
-                  className="flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] transition shrink-0 w-full sm:w-auto"
+                  className="flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg text-sm font-semibold bg-primary text-primary-foreground [&_svg]:text-primary-foreground hover:opacity-90 active:scale-[0.98] transition shrink-0 w-full sm:w-auto"
                 >
                   {copiedRecoveryLink ? (
-                    <Check className="w-4 h-4 shrink-0" />
+                    <Check className="w-5 h-5 shrink-0" />
                   ) : (
-                    <Copy className="w-4 h-4 shrink-0" />
+                    <Copy className="w-5 h-5 shrink-0" />
                   )}
                   <span>{copiedRecoveryLink ? "Copied" : "Copy link"}</span>
                 </button>
