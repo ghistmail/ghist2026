@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from "react";
 import { type Message } from "@shared/schema";
 import { Mail, MailOpen, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { GhostLogo } from "./GhostLogo";
 
 interface InboxListProps {
   messages: Message[];

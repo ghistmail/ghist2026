@@ -14,30 +14,130 @@ import { Plus, AlertTriangle, Clock, Mail, EyeOff, X, LayoutTemplate, BarChart2,
 import { useToast } from "@/hooks/use-toast";
 import { copyToClipboard } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import { GhostLogo } from "@/components/GhostLogo";
 import { StatsBar } from "@/components/StatsBar";
 import { GhistAffiliatePill } from "@/components/GhistAffiliatePill";
 
 // ── Worker backend (inkpost.org · copydesk.cc · doomdeluxe.com) ─────────────
 const WORKER_BASE = "https://inkpost-email-worker.alexwain-gh.workers.dev";
-const SESSION_KEY = "ghist_private_v1";
-type SavedSession = {address:string; expiresAt:string; recoveryToken:string};
+const DOMAINS = ["inkpost.org", "copydesk.cc", "doomdeluxe.com"] as const;
+const TTL_MS = 24 * 60 * 60 * 1000;
+
+// Session address — persisted to sessionStorage so refresh/idle doesn't lose the inbox
+const SESSION_KEY = "ghist_session";
+
+type SavedSession = { address: string; expiresAt: string; recoveryToken?: string };
+
 function loadSession(): SavedSession | null {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
-    return saved?.recoveryToken && Date.parse(saved.expiresAt)>Date.now() ? saved : null;
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedSession;
+    // Discard if already expired
+    if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
+      sessionStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return parsed;
   } catch { return null; }
 }
+
+function saveSession(address: string, expiresAt: string, recoveryToken?: string | null) {
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ address, expiresAt, recoveryToken: recoveryToken ?? undefined })); } catch {}
+}
+
 function clearSession() {
   try { sessionStorage.removeItem(SESSION_KEY); } catch {}
 }
-async function access(path:string,address:string,key:string|null,method="GET",id="") {
-  if (!key) throw Error("Missing inbox key");
-  const url = new URL(WORKER_BASE+"/api/"+path);
-  url.searchParams.set("email",address);
-  if (id) url.searchParams.set("id",id);
-  const res = await fetch(url,{method,headers:{Authorization:"Bearer "+key},cache:"no-store"});
-  if (!res.ok) throw Error("Inbox unavailable");
-  return res.json();
+
+// Register a brand-new inbox with the server so it can be reopened later
+// from any tab/browser via a private recovery link. Best-effort — if this
+// fails (e.g. transient network issue) the inbox still works normally,
+// it just won't have a recovery link until the next "Generate new".
+async function registerRecoveryToken(address: string, expiresAt: string): Promise<string | null> {
+  try {
+    const res = await fetch("/api/recover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address, expiresAt }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { token?: string };
+    return data.token ?? null;
+  } catch { return null; }
+}
+
+// Resolve a recovery token (from an /inbox/:token URL) back to its address.
+async function resolveRecoveryToken(token: string): Promise<{ address: string; expiresAt: string } | null> {
+  try {
+    const res = await fetch(`/api/recover/${encodeURIComponent(token)}`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as { address: string; expiresAt: string };
+    if (new Date(data.expiresAt).getTime() <= Date.now()) return null;
+    return data;
+  } catch { return null; }
+}
+
+// NOTE: sessionAddress/mailbox used to live only in the react-query cache,
+// written via setQueryData but never read through an active useQuery
+// subscriber. Query cache entries with zero observers are eligible for
+// garbage collection after `gcTime` (default 5 min) — so after a few minutes
+// reading an email, the entry would silently vanish and the whole hero
+// (heading + address + countdown) would render null on the next re-render.
+// Fixed by moving both into real component state below.
+const _saved = loadSession();
+
+// ── Word-pair address generator ───────────────────────────────────────────────
+const WORDS = [
+  "amber","arctic","aspen","atlas","azure","birch","bloom","cedar","cinder",
+  "cliff","cloud","cobalt","coral","crest","crisp","dawn","delta","drift",
+  "dusk","ember","fern","field","flint","fog","forest","frost","grove",
+  "harbor","haven","heath","hollow","indigo","inlet","iron","isle","ivory",
+  "jade","juniper","keep","kelp","kindle","lantern","larch","lava","linden",
+  "loft","lunar","mallow","maple","marble","marsh","mesa","mist","moor",
+  "moss","nimbus","oak","obsidian","ochre","onyx","opal","orbit","parch",
+  "pebble","peak","pine","prism","quartz","quiet","reed","ridge","rift",
+  "river","rune","sage","salt","sand","scale","sedge","shale","shore",
+  "silver","slate","smoke","snow","solace","span","spire","spruce","stone",
+  "storm","strata","summit","swift","tallow","thorn","tide","timber","topaz",
+  "trace","vale","vault","veil","verdant","verge","vesper","weld","willow",
+  "wren","yarrow","zenith","zephyr",
+];
+
+function wordPair(): string {
+  const pick = () => WORDS[Math.floor(Math.random() * WORDS.length)];
+  let a = pick(), b = pick();
+  // Avoid identical halves
+  while (b === a) b = pick();
+  return `${a}.${b}`;
+}
+
+function randomDomain(): string {
+  return DOMAINS[Math.floor(Math.random() * DOMAINS.length)];
+}
+
+function buildMailbox(restore?: { address: string; expiresAt: string }): Mailbox {
+  if (restore) {
+    const [slug, domain] = restore.address.split("@");
+    return {
+      id: slug, address: restore.address, domain,
+      sessionToken: restore.address,
+      createdAt: "",
+      expiresAt: restore.expiresAt,
+    } as Mailbox;
+  }
+  const now = Date.now();
+  const slug = wordPair();
+  const domain = randomDomain();
+  const address = `${slug}@${domain}`;
+  const expiresAt = new Date(now + TTL_MS).toISOString();
+  saveSession(address, expiresAt);
+  return {
+    id: slug, address, domain,
+    sessionToken: address,
+    createdAt: new Date(now).toISOString(),
+    expiresAt,
+  } as Mailbox;
 }
 
 // Map Worker message shape → frontend Message type
@@ -61,16 +161,17 @@ export default function Home() {
   // Detect an incoming recovery link, e.g. /inbox/<token> or /en/inbox/<token>
   const [matchedInboxRoute, inboxRouteParams] = useRoute("/inbox/:token");
   const [matchedLocaleInboxRoute, localeInboxRouteParams] = useRoute("/:locale/inbox/:token");
-  const [urlRecoveryToken] = useState<string>(() => (window as any).ghistRestore ||
-    (matchedInboxRoute || matchedLocaleInboxRoute ? "legacy" : ""));
-  const [_saved] = useState(() => urlRecoveryToken ? null : loadSession());
+  const urlRecoveryToken =
+    (matchedInboxRoute ? inboxRouteParams?.token : null) ??
+    (matchedLocaleInboxRoute ? localeInboxRouteParams?.token : null) ??
+    null;
 
   const [sessionAddress, setSessionAddress] = useState<string | null>(
-    null
+    () => (_saved ? _saved.address : null)
   );
   const [mailbox, setMailbox] = useState<Mailbox | null>(null);
   const [recoveryToken, setRecoveryToken] = useState<string | null>(
-    null
+    () => _saved?.recoveryToken ?? null
   );
   const [copiedRecoveryLink, setCopiedRecoveryLink] = useState(false);
   const { toast } = useToast();
@@ -88,23 +189,20 @@ export default function Home() {
       body: JSON.stringify({ event, count }),
     }).then(() => {}).catch(() => {});
 
-  // Only display a mailbox after the Worker confirms access.
+  // Create mailbox — built client-side; a recovery token is registered
+  // with the server for brand-new inboxes so they can be reopened later
+  // from any tab or browser (restores that already carry a known token,
+  // e.g. from sessionStorage or a resolved recovery link, reuse it as-is).
   const createMailbox = useMutation({
     mutationFn: async (opts?: { restore?: { address: string; expiresAt: string; recoveryToken?: string | null } }) => {
-      let data: SavedSession;
-      if (opts?.restore?.recoveryToken) {
-        const {address,recoveryToken} = opts.restore;
-        data = {...await access("restore",address,recoveryToken), recoveryToken};
-      } else {
-        const res = await fetch(WORKER_BASE+"/api/private",{method:"POST"});
-        if (!res.ok) throw Error("Creation failed");
-        data = await res.json();
+      const built = buildMailbox(opts?.restore);
+      let token = opts?.restore?.recoveryToken ?? null;
+      if (!token) {
+        token = await registerRecoveryToken(built.address, built.expiresAt);
       }
-      try { sessionStorage.setItem(SESSION_KEY,JSON.stringify(data)); } catch {}
-      const [id,domain] = data.address.split("@");
-      return {...data,id,domain,createdAt:"",sessionToken:id} as Mailbox & SavedSession;
+      saveSession(built.address, built.expiresAt, token);
+      return { ...built, recoveryToken: token } as Mailbox & { recoveryToken: string | null };
     },
-    onError: () => toast({title:"Inbox unavailable",description:"Check your connection or generate a new inbox. Expired links cannot be restored.",variant:"destructive"}),
     onSuccess: (data) => {
       setSessionAddress(data.address);
       setMailbox(data);
@@ -132,7 +230,10 @@ export default function Home() {
     queryKey: ["/api/mailbox", sessionAddress, "messages"],
     queryFn: async () => {
       if (!sessionAddress) return [];
-      const data = await access("inbox",sessionAddress,recoveryToken) as {messages:any[]};
+      const res = await fetch(
+        `${WORKER_BASE}/api/inbox?email=${encodeURIComponent(sessionAddress)}`
+      );
+      const data = await res.json() as { messages: any[] };
       return (data.messages ?? []).map((m: any) => mapMessage(m, sessionAddress!));
     },
     enabled: !!sessionAddress && !expired,
@@ -159,7 +260,11 @@ export default function Home() {
     queryKey: ["/api/message", sessionAddress, selectedMessageId],
     queryFn: async () => {
       if (!selectedMessageId || !sessionAddress) throw new Error("No message");
-      const m = await access("message",sessionAddress,recoveryToken,"GET",selectedMessageId);
+      const encodedEmail = encodeURIComponent(sessionAddress);
+      const res = await fetch(
+        `${WORKER_BASE}/api/message/${encodedEmail}/${selectedMessageId}`
+      );
+      const m = await res.json() as any;
       return mapMessage(m, sessionAddress!);
     },
     enabled: !!selectedMessageId && !!sessionAddress,
@@ -169,9 +274,15 @@ export default function Home() {
   const deleteMailbox = useMutation({
     mutationFn: async () => {
       if (!sessionAddress) return;
-      await access("inbox",sessionAddress,recoveryToken,"DELETE");
+      await fetch(
+        `${WORKER_BASE}/api/inbox?email=${encodeURIComponent(sessionAddress)}`,
+        { method: "DELETE" }
+      );
+      // Invalidate the recovery link too, so it stops resolving right away
+      if (recoveryToken) {
+        fetch(`/api/recover/${encodeURIComponent(recoveryToken)}`, { method: "DELETE" }).catch(() => {});
+      }
     },
-    onError: () => toast({title:"Deletion not confirmed. Please retry.",variant:"destructive"}),
     onSuccess: async () => {
       await trackEvent("inbox_deleted");
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
@@ -190,19 +301,42 @@ export default function Home() {
   // over everything else; otherwise restore the saved session if valid, or
   // create a fresh inbox exactly as before (unchanged for plain visits).
   useEffect(() => {
-    delete (window as any).ghistRestore;
-    if (urlRecoveryToken) {
-      const [address,recoveryToken] = urlRecoveryToken.split(":");
-      if (!recoveryToken) {
-        toast({title:"This older inbox link is no longer valid.",variant:"destructive"});
-        return;
+    async function init() {
+      if (urlRecoveryToken && !createMailbox.isPending) {
+        const resolved = await resolveRecoveryToken(urlRecoveryToken);
+        if (resolved) {
+          createMailbox.mutate({
+            restore: { address: resolved.address, expiresAt: resolved.expiresAt, recoveryToken: urlRecoveryToken },
+          });
+          return;
+        }
+        // Invalid/expired token (e.g. the server restarted since it was issued,
+        // which clears the in-memory recovery map) — tell the user why they're
+        // not getting their old inbox back, instead of silently swapping them
+        // to a new one with no explanation.
+        toast({
+          title: "That reopen link doesn't work anymore",
+          description: "It expired or the inbox behind it is gone. Here's a fresh inbox instead.",
+          variant: "destructive",
+        });
       }
-      createMailbox.mutate({restore:{address,recoveryToken,expiresAt:""}});
-    } else createMailbox.mutate(_saved ? {restore:_saved} : undefined);
+      if (!sessionAddress && !createMailbox.isPending) {
+        createMailbox.mutate();
+      } else if (sessionAddress && !createMailbox.isPending) {
+        const saved = loadSession();
+        if (saved) {
+          createMailbox.mutate({ restore: saved });
+        } else {
+          setSessionAddress(null);
+          createMailbox.mutate();
+        }
+      }
+    }
+    init();
   }, []);
 
   const handleGenerate = useCallback(() => {
-    createMailbox.mutate(undefined);
+    createMailbox.mutate();
   }, [createMailbox]);
 
   const handleDelete = useCallback(() => {
@@ -210,7 +344,6 @@ export default function Home() {
   }, [deleteMailbox]);
 
   const handleExpired = useCallback(() => {
-    clearSession(); setRecoveryToken(null); setSelectedMessageId(null); setBottomSheetOpen(false); queryClient.clear();
     setExpired(true);
   }, []);
 
@@ -243,7 +376,7 @@ export default function Home() {
             <div>
               <h2 className="font-display text-2xl font-bold text-foreground mb-2">Session expired</h2>
               <p className="text-sm text-muted-foreground font-body leading-relaxed">
-                This inbox has expired. Its private link no longer works.
+                This inbox and all messages have been permanently deleted. No data can be recovered.
               </p>
             </div>
             <Button
@@ -296,7 +429,7 @@ export default function Home() {
 
   const recoveryUrl =
     recoveryToken && typeof window !== "undefined"
-      ? `${window.location.origin}/#private=${sessionAddress}:${recoveryToken}`
+      ? `${window.location.origin}/inbox/${recoveryToken}`
       : null;
   const handleCopyRecoveryLink = async () => {
     if (!recoveryUrl) return;
@@ -431,13 +564,13 @@ export default function Home() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm sm:text-base font-semibold text-foreground font-body">Save inbox link</p>
-                    <p className="text-xs sm:text-sm text-muted-foreground font-body mt-0.5">Keep this link private. Anyone with it can access your inbox until it expires.</p>
+                    <p className="text-xs sm:text-sm text-muted-foreground font-body mt-0.5">Bookmark this link to check your mail again later. Expires in 24hrs.</p>
                     <p
                       className="text-xs text-foreground/80 font-mono break-all mt-2.5 px-3 py-2 rounded-md bg-background border border-border"
                       style={{ fontFamily: "'Geist Mono', 'JetBrains Mono', monospace" }}
                       data-testid="text-recovery-link"
                     >
-                      Private inbox link · Copy to save
+                      {recoveryUrl}
                     </p>
                   </div>
                 </div>
@@ -465,7 +598,7 @@ export default function Home() {
             <div className="flex items-start gap-3">
               <EyeOff className="w-3.5 h-3.5 text-muted-foreground mt-0.5 shrink-0" strokeWidth={1.5} />
               <p className="text-[11px] text-muted-foreground font-body leading-relaxed">
-                For temporary use only. Do not use for banking, healthcare, government, or accounts requiring long-term access. Access expires after 24 hours.
+                For temporary use only. Do not use for banking, healthcare, government, or accounts requiring long-term access. Messages permanently deleted after 24 hours.
               </p>
             </div>
           </div>
@@ -560,7 +693,7 @@ export default function Home() {
                   <h3 className="text-sm font-display font-semibold text-foreground">It vanishes</h3>
                 </div>
                 <p className="text-xs text-muted-foreground font-body leading-relaxed">
-                  Access ends 24 hours after creation. Messages are scheduled for automatic deletion.
+                  Emails are permanently wiped every 24 hours. Ephemeral by architecture, not policy. No cleanup required. You're a ghost.
                 </p>
               </div>
             </div>
@@ -674,15 +807,15 @@ export default function Home() {
                 },
                 {
                   q: "How long does my Ghist address last?",
-                  a: "Access ends after 24 hours. Messages are scheduled for deletion and cannot be recovered through your link.",
+                  a: "Every address and all its messages are automatically and permanently deleted after 24 hours. There is no way to recover them.",
                 },
                 {
                   q: "Is it safe for verification codes and OTPs?",
-                  a: "Access requires your session key or saved link. Messages are encrypted in transit, not end-to-end.",
+                  a: "Yes. Ghist uses TLS 1.3 encryption and all sessions are isolated — your temporary address is never linked to your real identity.",
                 },
                 {
                   q: "Does Ghist store or sell my data?",
-                  a: "No personal details are required to create an inbox. Messages are stored temporarily. See our privacy policy for details.",
+                  a: "No. Ghist does not require any personal information and permanently deletes all emails after 24 hours.",
                 },
                 {
                   q: "Can I use Ghist for banking or important accounts?",

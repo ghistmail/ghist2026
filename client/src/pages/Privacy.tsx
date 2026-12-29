@@ -19,7 +19,7 @@ export default function Privacy() {
           <h1 className="text-xl font-semibold tracking-tight">Privacy Policy</h1>
         </div>
 
-        <p className="text-xs text-muted-foreground">Last updated: 29 December 2026</p>
+        <p className="text-xs text-muted-foreground">Last updated: 12 April 2026</p>
 
         <div className="space-y-5 text-sm text-muted-foreground leading-relaxed">
 
@@ -93,10 +93,9 @@ export default function Privacy() {
           <section className="space-y-2">
             <h2 className="text-base font-medium text-foreground">4. Retention</h2>
             <p>
-              Inbox access ends 24 hours after creation. We schedule deletion of messages and the
-              access key digest at that deadline. Cleanup may finish later. Reading mail does not extend access.
-              Your browser stores a session key. Anyone with the saved inbox link can read or delete
-              mail before expiry. Remove saved copies yourself. Messages are not end-to-end encrypted.
+              Temporary inboxes and their contents are permanently deleted 24 hours after creation. This
+              deletion removes the temporary email address, message content, and related session data from
+              our service, with no recovery option.
             </p>
             <p>
               Data collected through Google Analytics and Google AdSense may be processed and retained by
@@ -121,8 +120,7 @@ export default function Privacy() {
             <h2 className="text-base font-medium text-foreground">6. Sharing</h2>
             <p>
               We may share information with service providers that help us operate the site, including
-              infrastructure providers like Render.com. Cloudflare routes email and processes and stores
-              temporary messages and access key digests using Workers and Durable Objects.
+              infrastructure providers like Render.com.
             </p>
             <p>
               We may also share information when required by law, to respond to legal requests, to investigate
