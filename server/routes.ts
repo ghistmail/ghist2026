@@ -749,6 +749,7 @@ export async function registerRoutes(
     "gaming-inbox-clean",
     "threat-research-inbox-separation",
     "gated-reports-without-sales-emails",
+    "temporary-email-data-breach-protection",
   ];
 
   const PAGE_PRIORITIES: Record<string, string> = {
@@ -820,10 +821,12 @@ export async function registerRoutes(
     "gaming-inbox-temp-email": "/hero-gaming.jpg",
     "threat-research-email": "/hero-threat.jpg",
     "gated-reports-temp-email": "/hero-gated.jpg",
+    "temporary-email-data-breach-protection": "/hero-data-breach.jpg",
   };
 
   function getBlogPostMeta(slug: string): { title: string; description: string; heroImage?: string } {
     const titles: Record<string, string> = {
+      "temporary-email-data-breach-protection": "How Temporary Email Reduces Your Data Breach Exposure",
       "when-to-use-temporary-email": "Stop Giving Every Random Signup Your Real Inbox — Ghist",
       "travel-inbox-temp-email": "Stop Letting Every Trip Wreck Your Inbox — Ghist",
       "student-inbox-free-trials": "Drowning in Free for Students? Take Your Inbox Back — Ghist",
@@ -833,6 +836,7 @@ export async function registerRoutes(
       "gated-reports-temp-email": "Stop Letting One PDF Turn Into 20 Sales Emails — Ghist",
     };
     const descriptions: Record<string, string> = {
+      "temporary-email-data-breach-protection": "A temporary email can’t stop a data breach, but it keeps your main address out of one-off sign-up databases. Learn when to use one and when not to.",
       "when-to-use-temporary-email": "Need the code, download or free trial without the spam? A temporary email keeps your real inbox out of low-stakes signups, one-off downloads and throwaway accounts.",
       "travel-inbox-temp-email": "Travel without wrecking your inbox. Use temporary email for Wi-Fi, apps and member rates so your real address stays clean, safe and easy to manage.",
       "student-inbox-free-trials": "Uni life is full of free trials and student-only perks that want your email. Use temporary email to keep your study inbox clear while you still try new tools.",
@@ -916,6 +920,18 @@ export async function registerRoutes(
       .replace(
         /<meta property="og:url"[^>]*>/,
         `<meta property="og:url" content="${safeCanonical}">`
+      )
+      .replace(
+        /<meta name="twitter:title"[^>]*>/,
+        `<meta name="twitter:title" content="${safeTitle}">`
+      )
+      .replace(
+        /<meta name="twitter:description"[^>]*>/,
+        `<meta name="twitter:description" content="${safeDesc}">`
+      )
+      .replace(
+        /<meta name="twitter:image"[^>]*>/,
+        `<meta name="twitter:image" content="${safeOgImage}">`
       )
       .replace(
         /<link rel="canonical"[^>]*>/,
