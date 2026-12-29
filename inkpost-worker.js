@@ -1,3 +1,12 @@
+import {inbox, randomHex} from "./private-inbox.js";
+export {PrivateInbox} from "./private-inbox.js";
+function valid(address) {
+  const [local,domain] = address.split("@");
+  return /^[a-f0-9]{24}$/.test(local) && ALLOWED_DOMAINS.includes(domain) && address === local+"@"+domain;
+}
+function call(env,address,data) {
+  return inbox(env,address).fetch("https://internal/",{method:"POST",body:JSON.stringify({...data,address})});
+}
 const ALLOWED_DOMAINS = ["inkpost.org", "copydesk.cc", "doomdeluxe.com"];
 
 /**
@@ -54,7 +63,7 @@ export default {
     const recipient = (message.to || "").toLowerCase().trim();
     const timestamp = Date.now();
     const id = crypto.randomUUID();
-    const key = `inbox:${recipient}:${timestamp}:${id}`;
+    if (!valid(recipient)) return message.setReject("Inbox unavailable");
 
     // Headers can fold across lines — unfold before matching
     const unfoldedRaw = raw.replace(/\r?\n[ \t]+/g, " ");
@@ -85,125 +94,29 @@ export default {
       isRead: false,
     };
 
-    // TTL = 86400s (24 hours) — keys auto-deleted by KV
-    await env.INBOX.put(key, JSON.stringify(record), { expirationTtl: 86400 });
+    const result = await call(env,recipient,{op:"deliver",record});
+    if (!result.ok) message.setReject(result.status===413 ? "Message too large" : "Inbox unavailable");
   },
-
-  async fetch(request, env, ctx) {
+  async fetch(request,env) {
     const url = new URL(request.url);
-
-    if (request.method === "OPTIONS") {
-      return json(null, 204);
+    const path = url.pathname;
+    if (request.method==="OPTIONS") return json(null,204);
+    if (path==="/api/health") return json({ok:true});
+    let result;
+    if (path==="/api/private" && request.method==="POST") {
+      const address = randomHex(12)+"@"+ALLOWED_DOMAINS[crypto.getRandomValues(new Uint32Array(1))[0]%ALLOWED_DOMAINS.length];
+      result = await call(env,address,{op:"create",token:randomHex(32)});
+    } else {
+      const address = url.searchParams.get("email") || "";
+      const token = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+      if (!valid(address) || !token) return json({error:"Inbox unavailable"},403);
+      const op = request.method==="GET" ? (
+        path==="/api/inbox" ? "list" : path==="/api/message" ? "read" : path==="/api/restore" ? "restore" : null
+      ) : request.method==="DELETE" && path==="/api/inbox" ? "delete" : null;
+      if (!op) return json({},404);
+      result = await call(env,address,{op,token,id:url.searchParams.get("id")});
     }
-
-    if (url.pathname === "/api/health") {
-      return json({ ok: true, service: "inkpost-email-worker" });
-    }
-
-    // GET /api/inbox?email=slug@inkpost.org (or @copydesk.cc / @doomdeluxe.com)
-    if (url.pathname === "/api/inbox" && request.method === "GET") {
-      const email = (url.searchParams.get("email") || "").toLowerCase().trim();
-      if (!email || !ALLOWED_DOMAINS.some(d => email.endsWith("@" + d))) {
-        return json({ error: "Valid email required" }, 400);
-      }
-
-      const prefix = `inbox:${email}:`;
-      const list = await env.INBOX.list({ prefix });
-
-      const items = await Promise.all(
-        list.keys.map(async ({ name }) => {
-          const value = await env.INBOX.get(name);
-          if (!value) return null;
-          try {
-            const parsed = JSON.parse(value);
-            if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
-              ctx.waitUntil(env.INBOX.delete(name));
-              return null;
-            }
-            return {
-              id: parsed.id,
-              to: parsed.to,
-              from: parsed.from,
-              fromName: parsed.fromName,
-              subject: parsed.subject,
-              date: parsed.date,
-              receivedAt: parsed.receivedAt,
-              expiresAt: parsed.expiresAt,
-              textBody: parsed.textBody,
-              htmlBody: parsed.htmlBody || "",
-              isRead: parsed.isRead,
-            };
-          } catch {
-            return null;
-          }
-        })
-      );
-
-      const messages = items
-        .filter(Boolean)
-        .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
-
-      return json({ email, messages });
-    }
-
-    // DELETE /api/inbox?email=slug@inkpost.org  (manual delete / generate new)
-    if (url.pathname === "/api/inbox" && request.method === "DELETE") {
-      const email = (url.searchParams.get("email") || "").toLowerCase().trim();
-      if (!email) return json({ error: "email required" }, 400);
-      const prefix = `inbox:${email}:`;
-      const list = await env.INBOX.list({ prefix });
-      ctx.waitUntil(
-        Promise.all(list.keys.map(({ name }) => env.INBOX.delete(name)))
-      );
-      return json({ ok: true });
-    }
-
-    // GET /api/message/:email/:messageId  — full message including raw/html
-    if (url.pathname.startsWith("/api/message/")) {
-      const parts = url.pathname.split("/");
-      const email = decodeURIComponent(parts[3] || "");
-      const messageId = parts[4];
-
-      if (!email || !messageId) {
-        return json({ error: "Email and message ID required" }, 400);
-      }
-
-      const prefix = `inbox:${email}:`;
-      const list = await env.INBOX.list({ prefix });
-
-      for (const { name } of list.keys) {
-        const value = await env.INBOX.get(name);
-        if (!value) continue;
-        try {
-          const parsed = JSON.parse(value);
-          if (parsed.id === messageId) {
-            // Mark as read
-            if (!parsed.isRead) {
-              parsed.isRead = true;
-              ctx.waitUntil(env.INBOX.put(name, JSON.stringify(parsed), { expirationTtl: 86400 }));
-            }
-            return json({
-              id: parsed.id,
-              to: parsed.to,
-              from: parsed.from,
-              fromName: parsed.fromName,
-              subject: parsed.subject,
-              date: parsed.date,
-              receivedAt: parsed.receivedAt,
-              expiresAt: parsed.expiresAt,
-              textBody: parsed.textBody,
-              htmlBody: parsed.htmlBody || "",
-              isRead: true,
-            });
-          }
-        } catch {
-          continue;
-        }
-      }
-      return json({ error: "Message not found" }, 404);
-    }
-
-    return json({ error: "Not found" }, 404);
+    return json(result.ok ? await result.json() : {error:"Inbox unavailable"},result.status);
   },
 };
 
@@ -394,13 +307,14 @@ function decodeQP(src) {
 // ── HTTP Helper ───────────────────────────────────────────────────────────────
 
 function json(data, status = 200) {
-  return new Response(data === null ? "" : JSON.stringify(data, null, 2), {
+  return new Response(data === null ? null : JSON.stringify(data, null, 2), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-      "access-control-allow-headers": "Content-Type",
+      "access-control-allow-headers": "Content-Type, Authorization",
+      "cache-control": "private, no-store",
     },
   });
 }
